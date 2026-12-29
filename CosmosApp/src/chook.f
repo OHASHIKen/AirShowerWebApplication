@@ -9,6 +9,13 @@
       integer, save :: stampLeft = 0
       integer, save :: stampNext = 1
       logical, save :: freecFixed = .false.
+!     Output options, read from param in chookBgEvent.
+!     ethGroup: coll/decay whose projectile total energy (GeV) is
+!     below this is not recorded. 0 records everything.
+!     dropNu, dropN: do not write neutrinos / neutrons in Obs_<n>.
+      real(8), save :: ethGroup = 0.d0
+      logical, save :: dropNu = .false.
+      logical, save :: dropN = .false.
       end module modControl
 
 #include "cmain.f"
@@ -40,6 +47,7 @@
       integer remain, pdg, iev, icum, i
       real(8):: cz, zenith
       real(8):: hplanes(maxNoOfSites)
+      integer iopt
 
       intID = 0
       stampLeft = 0
@@ -74,11 +82,24 @@
      *     incident%p%fm%p(1), incident%p%fm%p(2),
      *     incident%p%fm%p(3), zenith, IntModel,
      *     incident%pos%height, NoOfSites, hplanes(1:NoOfSites))
+
+!     Options in param (&HPARAM). Unset values are 99999999 and
+!     1.e65, and mean "off".
+!     UserHookr(2): grouping threshold in GeV
+!     UserHooki(2) = 1: drop neutrinos, UserHooki(3) = 1: neutrons
+      call cqUHookr(2, ethGroup)
+      if(ethGroup .lt. 0.d0 .or. ethGroup .gt. 1.d30) ethGroup = 0.d0
+      call cqUHooki(2, iopt)
+      dropNu = iopt .eq. 1
+      call cqUHooki(3, iopt)
+      dropN = iopt .eq. 1
+      call shower_h5_options(ethGroup, dropNu, dropN)
       end
 
 
 !     ************************************ hook for observation
       subroutine chookObs(aTrack, id)
+      use modControl
       use chook_hdf5
       use modCodeConv
       implicit none
@@ -92,6 +113,9 @@
       if(id .ne. 2) return
 
       call ccos2pdg(aTrack%p, pdg)
+      if(dropNu .and. (abs(pdg) .eq. 12 .or. abs(pdg) .eq. 14
+     *     .or. abs(pdg) .eq. 16)) return
+      if(dropN .and. abs(pdg) .eq. 2112) return
       pabs = sqrt(aTrack%p%fm%p(1)**2 + aTrack%p%fm%p(2)**2
      *     + aTrack%p%fm%p(3)**2)
 !     Direction is in the detector frame. Momentum follows it.
@@ -167,11 +191,16 @@
       proc = IntInfArray(ProcessNo)%process
       if(proc .ne. 'coll' .and. proc .ne. 'decay') return
 
-      intID = intID + 1
       if(proc .eq. 'coll' .and. .not. freecFixed) then
          FreeCcopy = .true.
          freecFixed = .true.
       endif
+
+!     Below the threshold: no record and no new ID. The products
+!     inherit user_i1..i5 of the projectile, i.e. the last recorded
+!     interaction and its product number (= the group).
+      if(MovedTrack%p%fm%p(4) .lt. ethGroup) return
+      intID = intID + 1
 
 !     Projectile arrives as MovedTrack. Counts are those of the
 !     coll/decay that created it, including that interaction.

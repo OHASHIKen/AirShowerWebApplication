@@ -29,6 +29,7 @@ module chook_hdf5
   private
 
   public :: shower_h5_begin
+  public :: shower_h5_options
   public :: shower_h5_interaction
   public :: shower_h5_observe
   public :: shower_h5_end
@@ -176,6 +177,16 @@ contains
 
     write(error_unit, "(a,a)") "HDF5 output: ", trim(filename)
   end subroutine shower_h5_begin
+
+  ! Output options of this run, as attributes of /conditions.
+  subroutine shower_h5_options(eth_group, drop_nu, drop_n)
+    real(8), intent(in) :: eth_group
+    logical, intent(in) :: drop_nu, drop_n
+    call require_open("shower_h5_options")
+    call put_real_id(cond_id, "group_threshold_gev", eth_group)
+    call put_int_id(cond_id, "drop_neutrino", merge(1, 0, drop_nu))
+    call put_int_id(cond_id, "drop_neutron", merge(1, 0, drop_n))
+  end subroutine shower_h5_options
 
   subroutine shower_h5_interaction(int_no, proj_pdg, proj_e, proj_px, &
        proj_py, proj_pz, target_a, target_z, target_pdg, height, &
